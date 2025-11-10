@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+//
+// USERS (System accounts for login & assigning assets)
+//
+model User {
+  id               Int       @id @default(autoincrement())
+  name             String
+  email            String    @unique
+  password         String
+  role             Role      @default(EMPLOYEE)
+  department       String?
+  joiningDate      DateTime?
+  status           Status    @default(ACTIVE)
+
+  // Current assignments (system user has the asset)
+  assetsAssignedTo Asset[]   @relation("UserAssets")
+  assetsAssignedBy Asset[]   @relation("UserAssignedAssets")
+
+  // History: Assets this user has assigned to others
+  assignmentHistoryGiven AssignmentHistory[] @relation("AssignedByUser")
+
+  // Optional legacy field (safe to keep)
+  assignments      AssignmentHistory[]
+
+  createdAt        DateTime  @default(now())
+}
+
+//
+// EMPLOYEES (HR records, non-login entities)
+//
+model Employee {
+  id            Int      @id @default(autoincrement())
+  employeeId    String   @unique
+  name          String
+  email         String   @unique
+  age           Int
+  role          String
+  dateOfJoining DateTime
+  deletedAt     DateTime?
+
+  // Current assignments
+  assetsAssignedBy Asset[] @relation("AssetAssignedByEmployee")
+  assetsAssignedTo Asset[] @relation("AssetAssignedToEmployee")
+
+  // History
+  assignmentsReceived AssignmentHistory[] @relation("AssignmentsTo")     // Assigned TO this employee
+  // Removed assignmentsGiven - now handled by User model
+
+  createdAt DateTime @default(now())
+}
+
+//
+// ASSETS
+//
+model Asset {
+  id                   Int         @id @default(autoincrement())
+  name                 String
+  type                 String
+  serialNumber         String      @unique
+  model                String?
+  purchaseDate         DateTime?
+  condition            String?
+  status               AssetStatus @default(AVAILABLE)
+  imageUrls            String[]    @default([])
+
+  // Assigned to USER (system user who has it)
+  assignedToUserId     Int?
+  assignedByUserId     Int?
+  assignedToUser       User?       @relation("UserAssets", fields: [assignedToUserId], references: [id])
+  assignedByUser       User?       @relation("UserAssignedAssets", fields: [assignedByUserId], references: [id])
+
+  // Assigned to EMPLOYEE (HR tracking)
+  assignedToEmployeeId Int?
+  assignedByEmployeeId Int?
+  assignedToEmployee   Employee?   @relation("AssetAssignedToEmployee", fields: [assignedToEmployeeId], references: [id])
+  assignedByEmployee   Employee?   @relation("AssetAssignedByEmployee", fields: [assignedByEmployeeId], references: [id])
+
+  // History
+  assignmentHistory    AssignmentHistory[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+//
+// ASSIGNMENT HISTORY
+//
+model AssignmentHistory {
+  id           Int       @id @default(autoincrement())
+  assetId      Int?
+  assetName    String?   // Saved forever even if asset deleted
+  employeeId   Int       // Who received the asset
+  assignedById Int?      // USER ID who clicked "Assign"
+  userId       Int?      // Optional backup
+  assignedAt   DateTime  @default(now())
+  returnedAt   DateTime?
+
+  // Relations
+  asset        Asset?    @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  employee     Employee  @relation("AssignmentsTo", fields: [employeeId], references: [id])
+  
+  // CORRECT: assignedBy is USER (who logged in and assigned)
+  assignedBy   User?     @relation("AssignedByUser", fields: [assignedById], references: [id])
+  
+  user         User?     @relation(fields: [userId], references: [id])
+}
+//
+// ENUMS
+//
+enum Role {
+  ADMIN
+  HR
+  EMPLOYEE
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  MAINTENANCE
+  RETIRED
+}
